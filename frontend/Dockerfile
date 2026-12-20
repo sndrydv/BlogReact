@@ -1,6 +1,4 @@
-
-# Stage 1: Build React application
-FROM node:22-alpine AS builder
+FROM node:20-alpine AS build
 
 WORKDIR /app
 
@@ -9,28 +7,11 @@ RUN npm ci
 
 COPY . .
 
-# React build
 RUN npm run build
 
+FROM nginxinc/nginx-unprivileged:stable-alpine
 
-# Stage 2: Production Nginx
-FROM nginx:1.28-alpine AS runtime
-
-# Remove default Nginx content
-RUN rm -rf /usr/share/nginx/html/*
-
-COPY --from=builder /app/dist /usr/share/nginx/html
-
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-
-# Run as non-root user
-RUN chown -R nginx:nginx /usr/share/nginx/html \
-    && chown -R nginx:nginx /var/cache/nginx \
-    && chown -R nginx:nginx /var/log/nginx \
-    && touch /var/run/nginx.pid \
-    && chown nginx:nginx /var/run/nginx.pid
-
-USER nginx
+COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 8080
 

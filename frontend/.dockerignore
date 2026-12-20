@@ -1,8 +1,7 @@
 node_modules
-build
-dist
-.git
 .env
 .env.*
-npm-debug.log
-Dockerfile*
+.git
+coverage
+dist
+build
