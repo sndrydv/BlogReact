@@ -9,30 +9,32 @@ pipeline {
     }
 
     environment {
-        // GitHub Configuration
+        // GitHub
         GIT_BRANCH = 'main'
         GIT_REPO = 'https://github.com/sndrydv/BlogReact.git'
 
-        // AWS and EKS Configuration
+        // AWS EKS
         AWS_REGION = 'ap-south-1'
         EKS_CLUSTER = 'blog-eks'
         K8S_NAMESPACE = 'blog-app'
 
-        // Replace with actual Nexus Docker hosted connector
+        // Nexus Docker Hosted Registry
+        // Replace with your actual Nexus connector host and port.
+        // Do not include http:// or https://
         REGISTRY = 'YOUR_NEXUS_REGISTRY_HOST:PORT'
 
-        // Docker Image Names
+        // Docker Images
         FRONTEND_IMAGE = 'blog-frontend'
         BACKEND_IMAGE = 'blog-backend'
 
-        // Docker Image Tag
+        // Jenkins build number
         IMAGE_TAG = "${BUILD_NUMBER}"
     }
 
     stages {
 
         // ==========================================
-        // 1. CHECKOUT GITHUB REPOSITORY
+        // 1. CHECKOUT
         // ==========================================
         stage('Checkout') {
             steps {
@@ -44,13 +46,12 @@ pipeline {
                 sh '''
                     set -e
 
-                    echo "Current Git commit:"
+                    echo "Git commit:"
                     git rev-parse --short HEAD
 
                     echo "Repository structure:"
                     ls -la
 
-                    echo "Checking application directories..."
                     test -d frontend
                     test -d backend
                 '''
@@ -62,18 +63,14 @@ pipeline {
         // ==========================================
         stage('Install Dependencies') {
             steps {
-                echo 'Installing frontend and backend dependencies...'
+                echo 'Installing application dependencies...'
 
                 dir('frontend') {
                     sh '''
                         set -e
 
-                        echo "Node.js version:"
                         node --version
-
-                        echo "NPM version:"
                         npm --version
-
                         npm ci
                     '''
                 }
@@ -82,12 +79,8 @@ pipeline {
                     sh '''
                         set -e
 
-                        echo "Node.js version:"
                         node --version
-
-                        echo "NPM version:"
                         npm --version
-
                         npm ci
                     '''
                 }
@@ -116,10 +109,10 @@ pipeline {
                     sh '''
                         set -e
 
-                        echo "Running backend Jest tests..."
+                        echo "Running backend tests..."
                         npm test
 
-                        echo "Backend test stage completed."
+                        echo "Backend tests completed."
                     '''
                 }
             }
@@ -130,7 +123,7 @@ pipeline {
         // ==========================================
         stage('SonarQube Analysis') {
             steps {
-                echo 'Starting SonarQube code analysis...'
+                echo 'Starting SonarQube analysis...'
 
                 script {
                     def scannerHome = tool 'SonarScanner'
@@ -149,11 +142,8 @@ pipeline {
                                 sh '''
                                     set -e
 
-                                    echo "Checking SonarScanner..."
-
-                                    "$SCANNER_HOME/bin/sonar-scanner" --version
-
-                                    echo "Running SonarQube analysis..."
+                                    "$SCANNER_HOME/bin/sonar-scanner" \
+                                      --version
 
                                     "$SCANNER_HOME/bin/sonar-scanner" \
                                       -Dsonar.projectKey=BlogReact \
@@ -177,7 +167,7 @@ pipeline {
         // ==========================================
         stage('Quality Gate') {
             steps {
-                echo 'Waiting for SonarQube Quality Gate result...'
+                echo 'Waiting for SonarQube Quality Gate...'
 
                 timeout(time: 5, unit: 'MINUTES') {
                     script {
@@ -185,7 +175,7 @@ pipeline {
                             abortPipeline: true
                         )
 
-                        echo "SonarQube Quality Gate: ${qualityGate.status}"
+                        echo "Quality Gate: ${qualityGate.status}"
                     }
                 }
             }
@@ -196,25 +186,24 @@ pipeline {
         // ==========================================
         stage('Docker Build') {
             steps {
-                echo 'Building frontend and backend Docker images...'
+                echo 'Building frontend and backend images...'
 
                 sh '''
                     set -e
 
-                    echo "Checking Docker..."
                     docker --version
 
-                    echo "Building frontend image..."
-                    docker build \
+                    echo "Building frontend..."
+                    docker build --pull \
                       -t ${FRONTEND_IMAGE}:${IMAGE_TAG} \
                       ./frontend
 
-                    echo "Building backend image..."
-                    docker build \
+                    echo "Building backend..."
+                    docker build --pull \
                       -t ${BACKEND_IMAGE}:${IMAGE_TAG} \
                       ./backend
 
-                    echo "Docker images created:"
+                    echo "Created Docker images:"
                     docker images
                 '''
             }
@@ -225,7 +214,7 @@ pipeline {
         // ==========================================
         stage('Trivy Scan') {
             steps {
-                echo 'Scanning Docker images for vulnerabilities...'
+                echo 'Scanning Docker images with Trivy...'
 
                 sh '''
                     set -e
@@ -249,7 +238,7 @@ pipeline {
                       --exit-code 0 \
                       ${BACKEND_IMAGE}:${IMAGE_TAG}
 
-                    echo "Trivy security scan completed successfully."
+                    echo "Trivy security scan completed."
                 '''
             }
         }
@@ -262,8 +251,15 @@ pipeline {
                 echo 'Pushing Docker images to Nexus registry...'
 
                 script {
-                    if (env.REGISTRY == 'http://13.207.2.90:8082') {
-                        error('Configure the actual Nexus Docker registry host and port.')
+                    if (!env.REGISTRY?.trim() ||
+                        env.REGISTRY.contains('http://13.207.2.90:8081/repository/blog-docker/') ||
+                        env.REGISTRY == 'http://13.207.2.90:8082' ||
+                        env.REGISTRY.startsWith('http://') ||
+                        env.REGISTRY.startsWith('https://')) {
+
+                        error(
+                            'Configure the actual Nexus Docker hosted connector in REGISTRY. Use hostname:port without a URL scheme.'
+                        )
                     }
                 }
 
@@ -276,40 +272,41 @@ pipeline {
                 ]) {
 
                     sh '''
-                        set -e
+                        set -eu
+                        set +x
 
-                        echo "Logging in to Nexus Docker registry..."
+                        echo "Logging in to Nexus..."
 
-                        echo "$NEXUS_PASS" | docker login \
-                          "$REGISTRY" \
+                        echo "$NEXUS_PASS" | docker login "$REGISTRY" \
                           --username "$NEXUS_USER" \
                           --password-stdin
+
+                        # Ensure logout even if a push command fails.
+                        trap 'docker logout "$REGISTRY" >/dev/null 2>&1 || true' EXIT
 
                         echo "Tagging frontend image..."
 
                         docker tag \
-                          ${FRONTEND_IMAGE}:${IMAGE_TAG} \
-                          ${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG}
+                          "${FRONTEND_IMAGE}:${IMAGE_TAG}" \
+                          "${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG}"
 
                         echo "Tagging backend image..."
 
                         docker tag \
-                          ${BACKEND_IMAGE}:${IMAGE_TAG} \
-                          ${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG}
+                          "${BACKEND_IMAGE}:${IMAGE_TAG}" \
+                          "${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG}"
 
                         echo "Pushing frontend image..."
 
                         docker push \
-                          ${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG}
+                          "${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG}"
 
                         echo "Pushing backend image..."
 
                         docker push \
-                          ${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG}
+                          "${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG}"
 
-                        echo "Images successfully pushed to Nexus."
-
-                        docker logout "$REGISTRY"
+                        echo "Both Docker images pushed successfully."
                     '''
                 }
             }
@@ -320,7 +317,7 @@ pipeline {
         // ==========================================
         stage('Deploy to EKS') {
             steps {
-                echo 'Deploying BlogReact application to Amazon EKS...'
+                echo 'Deploying BlogReact to Amazon EKS...'
 
                 sh '''
                     set -e
@@ -334,10 +331,10 @@ pipeline {
                       --region ${AWS_REGION} \
                       --name ${EKS_CLUSTER}
 
-                    echo "Checking EKS connectivity..."
+                    echo "Checking Kubernetes connectivity..."
                     kubectl get nodes
 
-                    echo "Checking Kubernetes namespace..."
+                    echo "Checking namespace..."
                     kubectl get namespace ${K8S_NAMESPACE}
 
                     echo "Updating frontend deployment..."
@@ -354,7 +351,7 @@ pipeline {
                       backend=${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG} \
                       -n ${K8S_NAMESPACE}
 
-                    echo "Deployment image updates submitted."
+                    echo "Deployment updates submitted."
                 '''
             }
         }
@@ -364,7 +361,7 @@ pipeline {
         // ==========================================
         stage('Deployment Validation') {
             steps {
-                echo 'Validating BlogReact EKS deployment...'
+                echo 'Validating EKS deployments...'
 
                 sh '''
                     set -e
@@ -383,29 +380,26 @@ pipeline {
                       -n ${K8S_NAMESPACE} \
                       --timeout=180s
 
-                    echo "Checking Kubernetes pods..."
-
+                    echo "Checking pods..."
                     kubectl get pods \
                       -n ${K8S_NAMESPACE} \
                       -o wide
 
-                    echo "Checking Kubernetes services..."
-
+                    echo "Checking services..."
                     kubectl get services \
                       -n ${K8S_NAMESPACE}
 
-                    echo "Checking Kubernetes deployments..."
-
+                    echo "Checking deployments..."
                     kubectl get deployments \
                       -n ${K8S_NAMESPACE}
 
-                    echo "Checking deployment images..."
+                    echo "Checking deployed image versions..."
 
                     kubectl get deployments \
                       -n ${K8S_NAMESPACE} \
                       -o jsonpath='{range .items[*]}{.metadata.name}{": "}{range .spec.template.spec.containers[*]}{.image}{" "}{end}{"\\n"}{end}'
 
-                    echo "BlogReact EKS deployment validation completed."
+                    echo "BlogReact deployment validation completed."
                 '''
             }
         }
@@ -417,19 +411,19 @@ pipeline {
     post {
 
         success {
-            echo 'SUCCESS: BlogReact application deployed successfully to Amazon EKS!'
+            echo 'SUCCESS: BlogReact deployed successfully to Amazon EKS!'
         }
 
         failure {
-            echo 'FAILURE: BlogReact CI/CD pipeline failed. Check Jenkins console logs.'
+            echo 'FAILURE: Pipeline failed. Check Jenkins console logs.'
         }
 
         aborted {
-            echo 'ABORTED: BlogReact CI/CD pipeline was aborted.'
+            echo 'ABORTED: Pipeline execution was aborted.'
         }
 
         always {
-            echo 'Cleaning up local Docker images...'
+            echo 'Cleaning local Docker images...'
 
             sh '''
                 docker image rm \
@@ -443,7 +437,7 @@ pipeline {
                   2>/dev/null || true
             '''
 
-            echo 'BlogReact pipeline execution completed.'
+            echo 'Pipeline execution completed.'
         }
     }
 }
