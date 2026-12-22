@@ -338,6 +338,30 @@ pipeline {
                 '''
             }
         }
+        stage('Prepare Kubernetes Namespace') {
+            steps {
+                echo 'Preparing Kubernetes namespace...'
+
+                sh '''
+                    set -e
+
+                    echo "Checking namespace..."
+
+                if ! kubectl get namespace ${K8S_NAMESPACE} >/dev/null 2>&1; then
+                    echo "Creating namespace ${K8S_NAMESPACE}..."
+                    kubectl create namespace ${K8S_NAMESPACE}
+                else
+                    echo "Namespace already exists."
+                fi
+
+                echo "Namespace verification:"
+                kubectl get namespace ${K8S_NAMESPACE}
+
+                echo "Existing deployments:"
+                kubectl get deployments -n ${K8S_NAMESPACE}
+                '''
+            }
+        }
 
         // ==========================================
         // 10. DEPLOY TO AMAZON EKS
