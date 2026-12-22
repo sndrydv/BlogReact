@@ -231,11 +231,11 @@ pipeline {
                     set -e
 
                     echo "Checking Trivy..."
-                    trivy --version
+                    trivy --config "" --version
 
                     echo "Scanning frontend image..."
 
-                    trivy image \
+                    trivy --config "" image \
                       --severity HIGH,CRITICAL \
                       --ignore-unfixed \
                       --exit-code 1 \
@@ -243,7 +243,7 @@ pipeline {
 
                     echo "Scanning backend image..."
 
-                    trivy image \
+                    trivy --config "" image \
                       --severity HIGH,CRITICAL \
                       --ignore-unfixed \
                       --exit-code 1 \
