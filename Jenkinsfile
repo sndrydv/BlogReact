@@ -20,14 +20,12 @@ pipeline {
 
         // Nexus Docker Hosted Registry
         REGISTRY = '13.207.2.90:8082'
+        // Jenkins build number
         IMAGE_TAG = "${BUILD_NUMBER}"
 
         // Docker Images
         FRONTEND_IMAGE = 'blog-frontend'
         BACKEND_IMAGE = 'blog-backend'
-
-        // Jenkins build number
-        IMAGE_TAG = "${BUILD_NUMBER}"
     }
 
     stages {
