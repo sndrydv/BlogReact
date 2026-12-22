@@ -20,6 +20,7 @@ pipeline {
 
         // Nexus Docker Hosted Registry
         REGISTRY = '13.207.2.90:8082'
+        IMAGE_TAG = "${BUILD_NUMBER}"
 
         // Docker Images
         FRONTEND_IMAGE = 'blog-frontend'
@@ -446,14 +447,14 @@ pipeline {
                     kubectl rollout status \
                       deployment/blog-frontend \
                       -n ${K8S_NAMESPACE} \
-                      --timeout=180s
+                      --timeout=300s
 
                     echo "Validating backend rollout..."
 
                     kubectl rollout status \
                       deployment/blog-backend \
                       -n ${K8S_NAMESPACE} \
-                      --timeout=180s
+                      --timeout=300s
 
                     echo "Checking pods..."
                     kubectl get pods \

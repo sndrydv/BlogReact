@@ -24,7 +24,7 @@ spec:
         
       containers:
         - name: backend
-          image: 13.207.2.90:8082/blog-backend:v1
+          image: 13.207.2.90:8082/blog-backend:34
           ports:
             - containerPort: 5000
           envFrom:
