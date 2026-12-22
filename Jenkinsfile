@@ -1,4 +1,3 @@
-
 pipeline {
     agent any
 
@@ -366,6 +365,44 @@ pipeline {
         // ==========================================
         // 10. DEPLOY TO AMAZON EKS
         // ==========================================
+        stage('Deploy Kubernetes Manifests') {
+            steps {
+                echo 'Creating Kubernetes resources...'
+
+                sh '''
+                    set -e
+
+                    echo "Applying ConfigMap..."
+                    kubectl apply -f k8s/configmap.yaml -n ${K8S_NAMESPACE}
+
+                    echo "Applying Secret..."
+                    kubectl apply -f k8s/secret.yaml -n ${K8S_NAMESPACE}
+
+                    echo "Applying Frontend Deployment..."
+                    kubectl apply -f k8s/frontend-deployment.yaml -n ${K8S_NAMESPACE}
+
+                    echo "Applying Frontend Service..."
+                    kubectl apply -f k8s/frontend-service.yaml -n ${K8S_NAMESPACE}
+
+                    echo "Applying Backend Deployment..."
+                    kubectl apply -f k8s/backend-deployment.yaml -n ${K8S_NAMESPACE}
+
+                    echo "Applying Backend Service..."
+                    kubectl apply -f k8s/backend-service.yaml -n ${K8S_NAMESPACE}
+
+                    echo "Applying Ingress..."
+                    kubectl apply -f k8s/ingress.yaml -n ${K8S_NAMESPACE}
+
+                    echo "Checking Kubernetes resources..."
+                    kubectl get deployments -n ${K8S_NAMESPACE}
+                    kubectl get services -n ${K8S_NAMESPACE}
+                    kubectl get pods -n ${K8S_NAMESPACE}
+                '''
+            }
+        }
+        // ==========================================
+        // 10. DEPLOY TO AMAZON EKS
+        // ==========================================
         stage('Deploy to EKS') {
             steps {
                 echo 'Deploying BlogReact to Amazon EKS...'
@@ -378,8 +415,7 @@ pipeline {
 
                     echo "Updating frontend deployment..."
 
-                    kubectl set image \
-                      deployment/blog-frontend \
+                    kubectl set image deployment/blog-frontend \
                       frontend=${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG} \
                       -n ${K8S_NAMESPACE}
 
