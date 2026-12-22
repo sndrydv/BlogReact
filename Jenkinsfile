@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -19,9 +20,7 @@ pipeline {
         K8S_NAMESPACE = 'blog-app'
 
         // Nexus Docker Hosted Registry
-        // Replace with your actual Nexus connector host and port.
-        // Do not include http:// or https://
-        REGISTRY ='13.207.2.90:8082'
+        REGISTRY = '13.207.2.90:8082'
 
         // Docker Images
         FRONTEND_IMAGE = 'blog-frontend'
@@ -68,7 +67,6 @@ pipeline {
                 dir('frontend') {
                     sh '''
                         set -e
-
                         node --version
                         npm --version
                         npm ci
@@ -78,7 +76,6 @@ pipeline {
                 dir('backend') {
                     sh '''
                         set -e
-
                         node --version
                         npm --version
                         npm ci
@@ -97,10 +94,8 @@ pipeline {
                 dir('frontend') {
                     sh '''
                         set -e
-
                         echo "Building React frontend..."
                         npm run build
-
                         echo "Frontend build completed."
                     '''
                 }
@@ -108,10 +103,8 @@ pipeline {
                 dir('backend') {
                     sh '''
                         set -e
-
                         echo "Running backend tests..."
                         npm test
-
                         echo "Backend tests completed."
                     '''
                 }
@@ -129,16 +122,13 @@ pipeline {
                     def scannerHome = tool 'SonarScanner'
 
                     withSonarQubeEnv('SonarQube') {
-
                         withCredentials([
                             string(
                                 credentialsId: 'sonar-token',
                                 variable: 'SONAR_TOKEN'
                             )
                         ]) {
-
                             withEnv(["SCANNER_HOME=${scannerHome}"]) {
-
                                 sh '''
                                     set -e
 
@@ -220,11 +210,11 @@ pipeline {
                     set -e
 
                     echo "Checking Trivy..."
-                    trivy --config "" --version
+                    trivy --version
 
                     echo "Scanning frontend image..."
 
-                    trivy --config "" image \
+                    trivy image \
                       --severity HIGH,CRITICAL \
                       --ignore-unfixed \
                       --exit-code 0 \
@@ -232,7 +222,7 @@ pipeline {
 
                     echo "Scanning backend image..."
 
-                    trivy --config "" image \
+                    trivy image \
                       --severity HIGH,CRITICAL \
                       --ignore-unfixed \
                       --exit-code 0 \
@@ -270,7 +260,6 @@ pipeline {
                         passwordVariable: 'NEXUS_PASS'
                     )
                 ]) {
-
                     sh '''
                         set -eu
                         set +x
@@ -281,7 +270,6 @@ pipeline {
                           --username "$NEXUS_USER" \
                           --password-stdin
 
-                        # Ensure logout even if a push command fails.
                         trap 'docker logout "$REGISTRY" >/dev/null 2>&1 || true' EXIT
 
                         echo "Tagging frontend image..."
@@ -313,7 +301,46 @@ pipeline {
         }
 
         // ==========================================
-        // 9. DEPLOY TO AMAZON EKS
+        // 9. AWS AND EKS VALIDATION
+        // ==========================================
+        stage('AWS and EKS Validation') {
+            steps {
+                echo 'Validating AWS credentials and EKS connectivity...'
+
+                sh '''
+                    set -e
+
+                    echo "Checking AWS CLI..."
+                    aws --version
+
+                    echo "Checking IAM Role..."
+                    aws sts get-caller-identity
+
+                    echo "Checking EKS Cluster..."
+                    aws eks describe-cluster \
+                      --region ${AWS_REGION} \
+                      --name ${EKS_CLUSTER} \
+                      --query "cluster.status" \
+                      --output text
+
+                    echo "Configuring Kubernetes..."
+                    aws eks update-kubeconfig \
+                      --region ${AWS_REGION} \
+                      --name ${EKS_CLUSTER}
+
+                    echo "Checking Kubernetes access..."
+                    kubectl get pods -n ${K8S_NAMESPACE}
+
+                    echo "Checking deployments..."
+                    kubectl get deployments -n ${K8S_NAMESPACE}
+
+                    echo "AWS and EKS validation successful."
+                '''
+            }
+        }
+
+        // ==========================================
+        // 10. DEPLOY TO AMAZON EKS
         // ==========================================
         stage('Deploy to EKS') {
             steps {
@@ -322,20 +349,8 @@ pipeline {
                 sh '''
                     set -e
 
-                    echo "Checking AWS identity..."
-                    aws sts get-caller-identity
-
-                    echo "Updating EKS kubeconfig..."
-
-                    aws eks update-kubeconfig \
-                      --region ${AWS_REGION} \
-                      --name ${EKS_CLUSTER}
-
                     echo "Checking Kubernetes connectivity..."
-                    kubectl get nodes
-
-                    echo "Checking namespace..."
-                    kubectl get namespace ${K8S_NAMESPACE}
+                    kubectl get deployments -n ${K8S_NAMESPACE}
 
                     echo "Updating frontend deployment..."
 
@@ -357,7 +372,7 @@ pipeline {
         }
 
         // ==========================================
-        // 10. DEPLOYMENT VALIDATION
+        // 11. DEPLOYMENT VALIDATION
         // ==========================================
         stage('Deployment Validation') {
             steps {
