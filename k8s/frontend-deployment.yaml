@@ -23,7 +23,7 @@ spec:
         - name: nexus-registry-secret
       containers:
         - name: frontend
-          image: YOUR_NEXUS_REGISTRY/blog-frontend:v1
+          image: 13.207.2.90:8082/v2/blog-frontend:v1
           ports:
             - containerPort: 8080
           resources:

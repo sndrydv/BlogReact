@@ -24,7 +24,7 @@ spec:
         
       containers:
         - name: backend
-          image: YOUR_NEXUS_REGISTRY/blog-backend:v1
+          image: 13.207.2.90:8082/v2/blog-backend:v1
           ports:
             - containerPort: 5000
           envFrom:
