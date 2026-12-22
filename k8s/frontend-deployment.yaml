@@ -19,6 +19,8 @@ spec:
       labels:
         app: blog-frontend
     spec:
+      imagePullSecrets:
+        - name: nexus-registry-secret
       containers:
         - name: frontend
           image: YOUR_NEXUS_REGISTRY/blog-frontend:v1
