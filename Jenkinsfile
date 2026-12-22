@@ -21,7 +21,7 @@ pipeline {
         // Nexus Docker Hosted Registry
         // Replace with your actual Nexus connector host and port.
         // Do not include http:// or https://
-        REGISTRY = 'YOUR_NEXUS_REGISTRY_HOST:PORT'
+        REGISTRY ='13.207.2.90:8082'
 
         // Docker Images
         FRONTEND_IMAGE = 'blog-frontend'
