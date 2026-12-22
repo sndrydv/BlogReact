@@ -135,6 +135,13 @@ pipeline {
                     def scannerHome = tool 'SonarScanner'
 
                     withSonarQubeEnv('SonarQube') {
+                        withCredentials([
+                            string(
+                                credentialsId: 'sonar-token',
+                                variable: 'SONAR_TOKEN'
+                            )
+                        ]){
+
                         sh """
                             set -e
 
@@ -150,6 +157,7 @@ pipeline {
                               -Dsonar.sourceEncoding=UTF-8 \
                               -Dsonar.exclusions=**/node_modules/**,**/dist/**,**/coverage/**
                         """
+                        }
                     }
                 }
             }
