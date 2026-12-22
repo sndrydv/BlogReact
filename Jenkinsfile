@@ -20,7 +20,6 @@ pipeline {
 
         // Nexus Docker Registry
         // Replace with your actual Nexus Docker hosted connector.
-        // Example format: 13.233.198.208:8082
         REGISTRY = 'YOUR_NEXUS_REGISTRY_HOST:PORT'
 
         // Docker Image Names
@@ -132,20 +131,26 @@ pipeline {
             steps {
                 echo 'Starting SonarQube code analysis...'
 
-                withSonarQubeEnv('SonarQube') {
-                    sh '''
-                        set -e
+                script {
+                    def scannerHome = tool 'SonarScanner'
 
-                        echo "Checking SonarScanner..."
-                        sonar-scanner --version
+                    withSonarQubeEnv('SonarQube') {
+                        sh """
+                            set -e
 
-                        sonar-scanner \
-                          -Dsonar.projectKey=BlogReact \
-                          -Dsonar.projectName=BlogReact \
-                          -Dsonar.sources=frontend/src,backend \
-                          -Dsonar.sourceEncoding=UTF-8 \
-                          -Dsonar.exclusions=**/node_modules/**,**/dist/**,**/coverage/**,**/*.test.js,**/*.spec.js
-                    '''
+                            echo "Checking SonarScanner..."
+                            ${scannerHome}/bin/sonar-scanner --version
+
+                            echo "Running SonarQube analysis..."
+
+                            ${scannerHome}/bin/sonar-scanner \
+                              -Dsonar.projectKey=BlogReact \
+                              -Dsonar.projectName=BlogReact \
+                              -Dsonar.sources=frontend/src,backend \
+                              -Dsonar.sourceEncoding=UTF-8 \
+                              -Dsonar.exclusions=**/node_modules/**,**/dist/**,**/coverage/**
+                        """
+                    }
                 }
             }
         }
