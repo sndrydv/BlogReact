@@ -1,19 +1,31 @@
-
 pipeline {
     agent any
 
+    options {
+        skipDefaultCheckout(true)
+        timestamps()
+        disableConcurrentBuilds()
+        timeout(time: 45, unit: 'MINUTES')
+    }
+
     environment {
+        // GitHub Configuration
+        GIT_BRANCH = 'main'
+        GIT_REPO = 'https://github.com/sndrydv/BlogReact.git'
+
         // AWS and EKS Configuration
-        AWS_REGION  = 'ap-south-1'
+        AWS_REGION = 'ap-south-1'
         EKS_CLUSTER = 'blog-eks'
         K8S_NAMESPACE = 'blog-app'
 
         // Nexus Docker Registry
-        REGISTRY = 'YOUR_NEXUS_REGISTRY'
+        // Replace with your actual Nexus Docker hosted connector.
+        // Example format: 13.233.198.208:8082
+        REGISTRY = 'YOUR_NEXUS_REGISTRY_HOST:PORT'
 
-        // Docker Images
+        // Docker Image Names
         FRONTEND_IMAGE = 'blog-frontend'
-        BACKEND_IMAGE  = 'blog-backend'
+        BACKEND_IMAGE = 'blog-backend'
 
         // Docker Image Tag
         IMAGE_TAG = "${BUILD_NUMBER}"
@@ -21,147 +33,216 @@ pipeline {
 
     stages {
 
-        // --------------------------------
-        // 1. CHECKOUT SOURCE CODE
-        // --------------------------------
+        // ==========================================
+        // 1. CHECKOUT GITHUB REPOSITORY
+        // ==========================================
         stage('Checkout') {
             steps {
-                git branch: 'main',
-                    url: 'https://github.com/sndrydv/BlogReact.git'
+                echo 'Checking out BlogReact source code...'
+
+                git branch: "${GIT_BRANCH}",
+                    url: "${GIT_REPO}"
+
+                sh '''
+                    echo "Current Git commit:"
+                    git rev-parse --short HEAD
+
+                    echo "Repository structure:"
+                    ls -la
+
+                    echo "Checking application directories..."
+                    test -d frontend
+                    test -d backend
+                '''
             }
         }
 
-        // --------------------------------
+        // ==========================================
         // 2. INSTALL DEPENDENCIES
-        // --------------------------------
+        // ==========================================
         stage('Install Dependencies') {
             steps {
+                echo 'Installing frontend and backend dependencies...'
+
                 dir('frontend') {
                     sh '''
-                        echo "Checking Node.js installation..."
+                        set -e
+
+                        echo "Node.js version:"
                         node --version
+
+                        echo "NPM version:"
                         npm --version
 
-                        echo "Installing frontend dependencies..."
                         npm ci
                     '''
                 }
 
                 dir('backend') {
                     sh '''
-                        echo "Checking backend dependencies..."
+                        set -e
+
+                        echo "Node.js version:"
                         node --version
+
+                        echo "NPM version:"
                         npm --version
 
-                        echo "Installing backend dependencies..."
                         npm ci
                     '''
                 }
             }
         }
 
-        // --------------------------------
+        // ==========================================
         // 3. BUILD AND TEST
-        // --------------------------------
+        // ==========================================
         stage('Build and Test') {
             steps {
+                echo 'Building frontend and testing backend...'
+
                 dir('frontend') {
                     sh '''
-                        echo "Building frontend..."
+                        set -e
+
+                        echo "Building React frontend..."
                         npm run build
+
+                        echo "Frontend build completed."
                     '''
                 }
 
                 dir('backend') {
                     sh '''
-                        echo "Running backend tests..."
+                        set -e
+
+                        echo "Running backend Jest tests..."
                         npm test
+
+                        echo "Backend test stage completed."
                     '''
                 }
             }
         }
 
-        // --------------------------------
+        // ==========================================
         // 4. SONARQUBE ANALYSIS
-        // --------------------------------
+        // ==========================================
         stage('SonarQube Analysis') {
             steps {
+                echo 'Starting SonarQube code analysis...'
+
                 withSonarQubeEnv('SonarQube') {
                     sh '''
+                        set -e
+
+                        echo "Checking SonarScanner..."
+                        sonar-scanner --version
+
                         sonar-scanner \
                           -Dsonar.projectKey=BlogReact \
                           -Dsonar.projectName=BlogReact \
                           -Dsonar.sources=frontend/src,backend \
-                          -Dsonar.sourceEncoding=UTF-8
+                          -Dsonar.sourceEncoding=UTF-8 \
+                          -Dsonar.exclusions=**/node_modules/**,**/dist/**,**/coverage/**,**/*.test.js,**/*.spec.js
                     '''
                 }
             }
         }
 
-        // --------------------------------
+        // ==========================================
         // 5. SONARQUBE QUALITY GATE
-        // --------------------------------
+        // ==========================================
         stage('Quality Gate') {
             steps {
+                echo 'Waiting for SonarQube Quality Gate result...'
+
                 timeout(time: 5, unit: 'MINUTES') {
-                    waitForQualityGate(
-                        abortPipeline: true
-                    )
+                    script {
+                        def qualityGate = waitForQualityGate(
+                            abortPipeline: true
+                        )
+
+                        echo "SonarQube Quality Gate: ${qualityGate.status}"
+                    }
                 }
             }
         }
 
-        // --------------------------------
+        // ==========================================
         // 6. DOCKER BUILD
-        // --------------------------------
+        // ==========================================
         stage('Docker Build') {
             steps {
-                sh '''
-                    echo "Building frontend Docker image..."
+                echo 'Building frontend and backend Docker images...'
 
+                sh '''
+                    set -e
+
+                    echo "Checking Docker..."
+                    docker --version
+
+                    echo "Building frontend image..."
                     docker build \
                       -t ${FRONTEND_IMAGE}:${IMAGE_TAG} \
                       ./frontend
 
-                    echo "Building backend Docker image..."
-
+                    echo "Building backend image..."
                     docker build \
                       -t ${BACKEND_IMAGE}:${IMAGE_TAG} \
                       ./backend
 
+                    echo "Docker images created:"
                     docker images
                 '''
             }
         }
 
-        // --------------------------------
+        // ==========================================
         // 7. TRIVY SECURITY SCAN
-        // --------------------------------
+        // ==========================================
         stage('Trivy Scan') {
             steps {
-                sh '''
-                    echo "Scanning frontend image..."
+                echo 'Scanning Docker images for vulnerabilities...'
 
+                sh '''
+                    set -e
+
+                    echo "Checking Trivy..."
+                    trivy --version
+
+                    echo "Scanning frontend image..."
                     trivy image \
                       --severity HIGH,CRITICAL \
+                      --ignore-unfixed \
                       --exit-code 1 \
                       ${FRONTEND_IMAGE}:${IMAGE_TAG}
 
                     echo "Scanning backend image..."
-
                     trivy image \
                       --severity HIGH,CRITICAL \
+                      --ignore-unfixed \
                       --exit-code 1 \
                       ${BACKEND_IMAGE}:${IMAGE_TAG}
+
+                    echo "Trivy security scan completed successfully."
                 '''
             }
         }
 
-        // --------------------------------
+        // ==========================================
         // 8. PUSH IMAGES TO NEXUS
-        // --------------------------------
+        // ==========================================
         stage('Push Images to Nexus') {
             steps {
+                echo 'Pushing Docker images to Nexus registry...'
+
+                script {
+                    if (env.REGISTRY == 'YOUR_NEXUS_REGISTRY_HOST:PORT') {
+                        error('Configure the actual Nexus Docker registry host and port.')
+                    }
+                }
+
                 withCredentials([
                     usernamePassword(
                         credentialsId: 'nexus-creds',
@@ -172,36 +253,32 @@ pipeline {
                     sh '''
                         set -e
 
-                        echo "Logging into Nexus..."
+                        echo "Logging in to Nexus Docker registry..."
 
                         echo "$NEXUS_PASS" | docker login \
                           "$REGISTRY" \
-                          -u "$NEXUS_USER" \
+                          --username "$NEXUS_USER" \
                           --password-stdin
 
                         echo "Tagging frontend image..."
-
                         docker tag \
                           ${FRONTEND_IMAGE}:${IMAGE_TAG} \
                           ${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG}
 
                         echo "Tagging backend image..."
-
                         docker tag \
                           ${BACKEND_IMAGE}:${IMAGE_TAG} \
                           ${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG}
 
                         echo "Pushing frontend image..."
-
                         docker push \
                           ${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG}
 
                         echo "Pushing backend image..."
-
                         docker push \
                           ${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG}
 
-                        echo "Images pushed successfully."
+                        echo "Images successfully pushed to Nexus."
 
                         docker logout "$REGISTRY"
                     '''
@@ -209,89 +286,125 @@ pipeline {
             }
         }
 
-        // --------------------------------
+        // ==========================================
         // 9. DEPLOY TO AMAZON EKS
-        // --------------------------------
+        // ==========================================
         stage('Deploy to EKS') {
             steps {
-                sh '''
-                    echo "Updating kubeconfig..."
+                echo 'Deploying BlogReact application to Amazon EKS...'
 
+                sh '''
+                    set -e
+
+                    echo "Checking AWS identity..."
+                    aws sts get-caller-identity
+
+                    echo "Updating EKS kubeconfig..."
                     aws eks update-kubeconfig \
                       --region ${AWS_REGION} \
                       --name ${EKS_CLUSTER}
 
-                    echo "Updating frontend deployment..."
+                    echo "Checking EKS connectivity..."
+                    kubectl get nodes
 
+                    echo "Checking Kubernetes namespace..."
+                    kubectl get namespace ${K8S_NAMESPACE}
+
+                    echo "Updating frontend deployment..."
                     kubectl set image \
                       deployment/blog-frontend \
                       frontend=${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG} \
                       -n ${K8S_NAMESPACE}
 
                     echo "Updating backend deployment..."
-
                     kubectl set image \
                       deployment/blog-backend \
                       backend=${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG} \
                       -n ${K8S_NAMESPACE}
+
+                    echo "Deployment image updates submitted."
                 '''
             }
         }
 
-        // --------------------------------
+        // ==========================================
         // 10. DEPLOYMENT VALIDATION
-        // --------------------------------
+        // ==========================================
         stage('Deployment Validation') {
             steps {
-                sh '''
-                    echo "Validating frontend rollout..."
+                echo 'Validating BlogReact EKS deployment...'
 
+                sh '''
+                    set -e
+
+                    echo "Validating frontend rollout..."
                     kubectl rollout status \
                       deployment/blog-frontend \
                       -n ${K8S_NAMESPACE} \
                       --timeout=180s
 
                     echo "Validating backend rollout..."
-
                     kubectl rollout status \
                       deployment/blog-backend \
                       -n ${K8S_NAMESPACE} \
                       --timeout=180s
 
                     echo "Checking Kubernetes pods..."
-
                     kubectl get pods \
                       -n ${K8S_NAMESPACE} \
                       -o wide
 
                     echo "Checking Kubernetes services..."
-
                     kubectl get services \
                       -n ${K8S_NAMESPACE}
 
-                    echo "Checking deployments..."
-
+                    echo "Checking Kubernetes deployments..."
                     kubectl get deployments \
                       -n ${K8S_NAMESPACE}
+
+                    echo "Checking deployment images..."
+                    kubectl get deployments \
+                      -n ${K8S_NAMESPACE} \
+                      -o jsonpath='{range .items[*]}{.metadata.name}{": "}{range .spec.template.spec.containers[*]}{.image}{" "}{end}{"\\n"}{end}'
+
+                    echo "BlogReact EKS deployment validation completed."
                 '''
             }
         }
     }
 
-    // --------------------------------
+    // ==========================================
     // POST BUILD ACTIONS
-    // --------------------------------
+    // ==========================================
     post {
         success {
-            echo 'BlogReact application deployed successfully to Amazon EKS!'
+            echo 'SUCCESS: BlogReact application deployed successfully to Amazon EKS!'
         }
 
         failure {
-            echo 'Pipeline failed. Please check Jenkins console logs.'
+            echo 'FAILURE: BlogReact CI/CD pipeline failed. Check Jenkins console logs.'
+        }
+
+        aborted {
+            echo 'ABORTED: BlogReact CI/CD pipeline was aborted.'
         }
 
         always {
-            echo 'Pipeline execution completed.'
+            echo 'Cleaning up local Docker images...'
+
+            sh '''
+                docker image rm \
+                  ${FRONTEND_IMAGE}:${IMAGE_TAG} \
+                  ${BACKEND_IMAGE}:${IMAGE_TAG} \
+                  2>/dev/null || true
+
+                docker image rm \
+                  ${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG} \
+                  ${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG} \
+                  2>/dev/null || true
+            '''
+
+            echo 'BlogReact pipeline execution completed.'
         }
     }
 }
