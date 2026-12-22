@@ -262,7 +262,7 @@ pipeline {
                 echo 'Pushing Docker images to Nexus registry...'
 
                 script {
-                    if (env.REGISTRY == 'YOUR_NEXUS_REGISTRY_HOST:PORT') {
+                    if (env.REGISTRY == 'http://13.207.2.90:8082') {
                         error('Configure the actual Nexus Docker registry host and port.')
                     }
                 }
