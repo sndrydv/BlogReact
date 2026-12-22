@@ -253,7 +253,7 @@ pipeline {
                 script {
                     if (!env.REGISTRY?.trim() ||
                         env.REGISTRY.contains('http://13.207.2.90:8081/repository/blog-docker/') ||
-                        env.REGISTRY == 'http://13.207.2.90:8082' ||
+                        env.REGISTRY == '13.207.2.90:8082/v2' ||
                         env.REGISTRY.startsWith('http://') ||
                         env.REGISTRY.startsWith('https://')) {
 
