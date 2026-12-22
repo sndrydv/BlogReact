@@ -375,9 +375,6 @@ pipeline {
                     echo "Applying ConfigMap..."
                     kubectl apply -f k8s/configmap.yaml -n ${K8S_NAMESPACE}
 
-                    echo "Applying Secret..."
-                    kubectl apply -f k8s/secret.yaml -n ${K8S_NAMESPACE}
-
                     echo "Applying Frontend Deployment..."
                     kubectl apply -f k8s/frontend-deployment.yaml -n ${K8S_NAMESPACE}
 
