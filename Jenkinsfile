@@ -1,3 +1,4 @@
+```groovy
 pipeline {
     agent any
 
@@ -18,8 +19,7 @@ pipeline {
         EKS_CLUSTER = 'blog-eks'
         K8S_NAMESPACE = 'blog-app'
 
-        // Nexus Docker Registry
-        // Replace with your actual Nexus Docker hosted connector.
+        // Replace with actual Nexus Docker hosted connector
         REGISTRY = 'YOUR_NEXUS_REGISTRY_HOST:PORT'
 
         // Docker Image Names
@@ -43,6 +43,8 @@ pipeline {
                     url: "${GIT_REPO}"
 
                 sh '''
+                    set -e
+
                     echo "Current Git commit:"
                     git rev-parse --short HEAD
 
@@ -135,28 +137,36 @@ pipeline {
                     def scannerHome = tool 'SonarScanner'
 
                     withSonarQubeEnv('SonarQube') {
+
                         withCredentials([
                             string(
                                 credentialsId: 'sonar-token',
                                 variable: 'SONAR_TOKEN'
                             )
-                        ]){
+                        ]) {
 
-                        sh """
-                            set -e
+                            withEnv(["SCANNER_HOME=${scannerHome}"]) {
 
-                            echo "Checking SonarScanner..."
-                            ${scannerHome}/bin/sonar-scanner --version
+                                sh '''
+                                    set -e
 
-                            echo "Running SonarQube analysis..."
+                                    echo "Checking SonarScanner..."
 
-                            ${scannerHome}/bin/sonar-scanner \
-                              -Dsonar.projectKey=BlogReact \
-                              -Dsonar.projectName=BlogReact \
-                              -Dsonar.sources=frontend/src,backend \
-                              -Dsonar.sourceEncoding=UTF-8 \
-                              -Dsonar.exclusions=**/node_modules/**,**/dist/**,**/coverage/**
-                        """
+                                    "$SCANNER_HOME/bin/sonar-scanner" --version
+
+                                    echo "Running SonarQube analysis..."
+
+                                    "$SCANNER_HOME/bin/sonar-scanner" \
+                                      -Dsonar.projectKey=BlogReact \
+                                      -Dsonar.projectName=BlogReact \
+                                      -Dsonar.sources=frontend/src,backend \
+                                      -Dsonar.sourceEncoding=UTF-8 \
+                                      -Dsonar.exclusions='**/node_modules/**,**/dist/**,**/coverage/**' \
+                                      -Dsonar.token="$SONAR_TOKEN"
+
+                                    echo "SonarQube analysis completed."
+                                '''
+                            }
                         }
                     }
                 }
@@ -225,6 +235,7 @@ pipeline {
                     trivy --version
 
                     echo "Scanning frontend image..."
+
                     trivy image \
                       --severity HIGH,CRITICAL \
                       --ignore-unfixed \
@@ -232,6 +243,7 @@ pipeline {
                       ${FRONTEND_IMAGE}:${IMAGE_TAG}
 
                     echo "Scanning backend image..."
+
                     trivy image \
                       --severity HIGH,CRITICAL \
                       --ignore-unfixed \
@@ -263,6 +275,7 @@ pipeline {
                         passwordVariable: 'NEXUS_PASS'
                     )
                 ]) {
+
                     sh '''
                         set -e
 
@@ -274,20 +287,24 @@ pipeline {
                           --password-stdin
 
                         echo "Tagging frontend image..."
+
                         docker tag \
                           ${FRONTEND_IMAGE}:${IMAGE_TAG} \
                           ${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG}
 
                         echo "Tagging backend image..."
+
                         docker tag \
                           ${BACKEND_IMAGE}:${IMAGE_TAG} \
                           ${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG}
 
                         echo "Pushing frontend image..."
+
                         docker push \
                           ${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG}
 
                         echo "Pushing backend image..."
+
                         docker push \
                           ${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG}
 
@@ -313,6 +330,7 @@ pipeline {
                     aws sts get-caller-identity
 
                     echo "Updating EKS kubeconfig..."
+
                     aws eks update-kubeconfig \
                       --region ${AWS_REGION} \
                       --name ${EKS_CLUSTER}
@@ -324,12 +342,14 @@ pipeline {
                     kubectl get namespace ${K8S_NAMESPACE}
 
                     echo "Updating frontend deployment..."
+
                     kubectl set image \
                       deployment/blog-frontend \
                       frontend=${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG} \
                       -n ${K8S_NAMESPACE}
 
                     echo "Updating backend deployment..."
+
                     kubectl set image \
                       deployment/blog-backend \
                       backend=${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG} \
@@ -351,31 +371,37 @@ pipeline {
                     set -e
 
                     echo "Validating frontend rollout..."
+
                     kubectl rollout status \
                       deployment/blog-frontend \
                       -n ${K8S_NAMESPACE} \
                       --timeout=180s
 
                     echo "Validating backend rollout..."
+
                     kubectl rollout status \
                       deployment/blog-backend \
                       -n ${K8S_NAMESPACE} \
                       --timeout=180s
 
                     echo "Checking Kubernetes pods..."
+
                     kubectl get pods \
                       -n ${K8S_NAMESPACE} \
                       -o wide
 
                     echo "Checking Kubernetes services..."
+
                     kubectl get services \
                       -n ${K8S_NAMESPACE}
 
                     echo "Checking Kubernetes deployments..."
+
                     kubectl get deployments \
                       -n ${K8S_NAMESPACE}
 
                     echo "Checking deployment images..."
+
                     kubectl get deployments \
                       -n ${K8S_NAMESPACE} \
                       -o jsonpath='{range .items[*]}{.metadata.name}{": "}{range .spec.template.spec.containers[*]}{.image}{" "}{end}{"\\n"}{end}'
@@ -390,6 +416,7 @@ pipeline {
     // POST BUILD ACTIONS
     // ==========================================
     post {
+
         success {
             echo 'SUCCESS: BlogReact application deployed successfully to Amazon EKS!'
         }
